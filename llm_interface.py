@@ -278,8 +278,14 @@ class LLMInterface:
                         semantics.heuristic_weights = result['heuristic_weights']
                     if 'global_path_hint' in result:
                         semantics.global_path_hint = result['global_path_hint']
-        except Exception as e:
-            print(f"LLM查询出错: {e}")
+        except json.JSONDecodeError as e:
+            print(f"LLM返回的JSON解析错误: {e}")
+            semantics = self._generate_heuristic_recommendation(semantics, start, goal)
+        except (OSError, ConnectionError, TimeoutError) as e:
+            print(f"LLM API网络连接错误: {e}")
+            semantics = self._generate_heuristic_recommendation(semantics, start, goal)
+        except (AttributeError, KeyError, TypeError) as e:
+            print(f"LLM响应数据处理错误: {e}")
             semantics = self._generate_heuristic_recommendation(semantics, start, goal)
         
         return semantics

@@ -10,6 +10,9 @@ from datetime import datetime
 from astar import SearchResult
 from config import Config
 
+import matplotlib
+matplotlib.use('Agg')
+
 
 class ComparisonResult:
     """对比结果类"""
@@ -229,12 +232,15 @@ class ResultAnalyzer:
             plt.savefig(plot_filename, dpi=150, bbox_inches='tight')
             print(f"\n对比图表已保存至: {plot_filename}")
             
-            plt.show()
+            plt.close(fig)
             
-        except ImportError:
-            print("matplotlib未安装，无法生成可视化图表。请运行: pip install matplotlib")
-        except Exception as e:
-            print(f"可视化过程中出错: {e}")
+        except ImportError as e:
+            print(f"matplotlib未安装，无法生成可视化图表。请运行: pip install matplotlib")
+            print(f"详细错误: {e}")
+        except OSError as e:
+            print(f"文件操作出错: {e}")
+        except (ValueError, TypeError, RuntimeError) as e:
+            print(f"绘图过程中出错: {e}")
 
 
 def format_path_for_display(path: List[Tuple[int, int]], max_display: int = 10) -> str:

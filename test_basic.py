@@ -194,8 +194,20 @@ def main():
         print("OK 所有基础功能测试通过!")
         print("=" * 60)
         
-    except Exception as e:
-        print(f"\nFAIL 测试失败: {e}")
+    except AssertionError as e:
+        print(f"\nFAIL 测试断言失败: {e}")
+        import traceback
+        traceback.print_exc()
+    except (TypeError, ValueError, AttributeError, KeyError) as e:
+        print(f"\nFAIL 数据错误: {e}")
+        import traceback
+        traceback.print_exc()
+    except OSError as e:
+        print(f"\nFAIL 系统/IO错误: {e}")
+        import traceback
+        traceback.print_exc()
+    except RuntimeError as e:
+        print(f"\nFAIL 运行时错误: {e}")
         import traceback
         traceback.print_exc()
 
