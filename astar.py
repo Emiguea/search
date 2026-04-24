@@ -6,70 +6,13 @@ A*搜索算法实现
 import heapq
 from typing import List, Tuple, Optional, Dict, Callable
 from map import GridMap
+from path_types import Node, SearchResult, manhattan_distance, euclidean_distance, chebyshev_distance
 
 try:
     from cost_map import CostMap
     HAS_COST_MAP = True
 except ImportError:
     HAS_COST_MAP = False
-
-
-class Node:
-    """搜索节点类"""
-    
-    def __init__(self, pos: Tuple[int, int], g: float = 0.0, h: float = 0.0, 
-                 parent: 'Node' = None):
-        self.pos = pos
-        self.g = g
-        self.h = h
-        self.f = g + h
-        self.parent = parent
-    
-    def __lt__(self, other: 'Node') -> bool:
-        return self.f < other.f
-    
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Node):
-            return NotImplemented
-        return self.pos == other.pos
-    
-    def __hash__(self) -> int:
-        return hash(self.pos)
-
-
-class SearchResult:
-    """搜索结果类"""
-    
-    def __init__(self):
-        self.path: List[Tuple[int, int]] = []
-        self.searched_nodes: List[Tuple[int, int]] = []
-        self.path_length: float = 0.0
-        self.nodes_explored: int = 0
-        self.success: bool = False
-        self.time_taken: float = 0.0
-    
-    def get_path_positions(self) -> List[Tuple[int, int]]:
-        """获取路径位置列表"""
-        return self.path
-    
-    def get_searched_positions(self) -> List[Tuple[int, int]]:
-        """获取搜索过的位置列表"""
-        return self.searched_nodes
-
-
-def manhattan_distance(a: Tuple[int, int], b: Tuple[int, int]) -> float:
-    """曼哈顿距离"""
-    return abs(a[0] - b[0]) + abs(a[1] - b[1])
-
-
-def euclidean_distance(a: Tuple[int, int], b: Tuple[int, int]) -> float:
-    """欧几里得距离"""
-    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
-
-
-def chebyshev_distance(a: Tuple[int, int], b: Tuple[int, int]) -> float:
-    """切比雪夫距离"""
-    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
 
 
 class AStar:

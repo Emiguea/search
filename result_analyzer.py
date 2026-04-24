@@ -10,28 +10,8 @@ import os
 import json
 from typing import Dict, List, Tuple, Optional
 from datetime import datetime
-from astar import SearchResult
+from path_types import SearchResult, ComparisonResult
 from config import Config
-
-
-class ComparisonResult:
-    """对比结果类"""
-    
-    def __init__(self):
-        self.heuristic_name: str = ""
-        self.result: Optional[SearchResult] = None
-        self.metrics: Dict = {}
-    
-    def to_dict(self) -> Dict:
-        """转换为字典"""
-        return {
-            'heuristic_name': self.heuristic_name,
-            'success': self.result.success if self.result else False,
-            'path_length': self.result.path_length if self.result else 0.0,
-            'nodes_explored': self.result.nodes_explored if self.result else 0,
-            'time_taken': self.result.time_taken if self.result else 0.0,
-            'metrics': self.metrics
-        }
 
 
 class ResultAnalyzer:
@@ -116,20 +96,22 @@ class ResultAnalyzer:
             report.append(f"最快搜索时间: {best_by_time.heuristic_name} ({best_by_time.result.time_taken:.4f} 秒)")
             report.append("")
             
-            llm_result = next((cr for cr in successful_results if 'llm' in cr.heuristic_name.lower()), None)
-            if llm_result:
-                base_results = [cr for cr in successful_results if 'llm' not in cr.heuristic_name.lower()]
-                if base_results:
-                    avg_base_nodes = sum(cr.result.nodes_explored for cr in base_results) / len(base_results)
-                    avg_base_length = sum(cr.result.path_length for cr in base_results) / len(base_results)
-                    
-                    node_improvement = (avg_base_nodes - llm_result.result.nodes_explored) / avg_base_nodes * 100
-                    length_improvement = (avg_base_length - llm_result.result.path_length) / avg_base_length * 100
-                    
-                    report.append("--- LLM优化效果分析 ---")
-                    report.append(f"对比基准启发函数平均:")
-                    report.append(f"  搜索节点减少: {node_improvement:+.2f}%")
-                    report.append(f"  路径长度变化: {length_improvement:+.2f}%")
+            costmap_results = [cr for cr in successful_results if 'CostMap' in cr.heuristic_name]
+            base_results = [cr for cr in successful_results if 'CostMap' not in cr.heuristic_name]
+            
+            if costmap_results and base_results:
+                avg_base_nodes = sum(cr.result.nodes_explored for cr in base_results) / len(base_results)
+                avg_base_length = sum(cr.result.path_length for cr in base_results) / len(base_results)
+                
+                best_costmap = min(costmap_results, key=lambda x: x.result.nodes_explored)
+                
+                node_improvement = (avg_base_nodes - best_costmap.result.nodes_explored) / avg_base_nodes * 100
+                length_improvement = (avg_base_length - best_costmap.result.path_length) / avg_base_length * 100
+                
+                report.append("--- 代价地图优化效果分析 ---")
+                report.append(f"对比基准启发函数平均:")
+                report.append(f"  搜索节点变化: {node_improvement:+.2f}%")
+                report.append(f"  路径长度变化: {length_improvement:+.2f}%")
         
         report.append("=" * 60)
         

@@ -6,6 +6,7 @@ LLM接口模块
 import json
 from typing import List, Tuple, Dict, Optional
 from map import GridMap
+from path_types import EnvironmentSemantics
 from config import Config
 
 
@@ -14,26 +15,6 @@ try:
     HAS_OPENAI = True
 except ImportError:
     HAS_OPENAI = False
-
-
-class EnvironmentSemantics:
-    """环境语义信息类"""
-    
-    def __init__(self):
-        self.obstacle_density: float = 0.0
-        self.obstacle_distribution: str = "uniform"
-        self.passage_ways: List[Dict] = []
-        self.bottlenecks: List[Tuple[int, int]] = []
-        self.open_areas: List[Dict] = []
-        self.dynamic_hotspots: List[Tuple[int, int]] = []
-        self.terrain_types: Dict[str, List[Tuple[int, int]]] = {}
-        self.recommended_heuristic: str = "euclidean"
-        self.heuristic_weights: Dict[str, float] = {
-            "obstacle_avoidance": 1.0,
-            "passage_priority": 1.0,
-            "dynamic_awareness": 1.0
-        }
-        self.global_path_hint: Optional[str] = None
 
 
 class LLMInterface:
