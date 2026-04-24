@@ -1,14 +1,15 @@
 """
 主程序入口
 LLM优化的A*路径规划系统
+采用代价地图方式：LLM只做一次宏观分析，生成静态代价地图
 """
 
 import random
-from typing import Tuple, Dict, Callable
+from typing import Tuple, Dict, Optional
 from map import GridMap, DynamicObstacle
 from astar import AStar, SearchResult, manhattan_distance, euclidean_distance, chebyshev_distance
 from llm_interface import LLMInterface, EnvironmentSemantics
-from heuristic_optimizer import HeuristicOptimizer
+from cost_map import CostMap
 from result_analyzer import ResultAnalyzer, format_path_for_display
 from config import Config
 
@@ -37,74 +38,73 @@ def find_valid_start_goal(grid_map: GridMap) -> Tuple[Tuple[int, int], Tuple[int
 def run_comparison(grid_map: GridMap, 
                     start: Tuple[int, int], 
                     goal: Tuple[int, int],
-                    semantics: EnvironmentSemantics) -> ResultAnalyzer:
-    """运行对比测试"""
+                    cost_map: Optional[CostMap] = None,
+                    semantics: Optional[EnvironmentSemantics] = None) -> ResultAnalyzer:
+    """
+    运行对比测试
+    对比：基础A* vs 代价地图优化的A*
+    """
     analyzer = ResultAnalyzer()
+    
+    obstacle_density = 0.0
+    if semantics:
+        obstacle_density = semantics.obstacle_density
+    else:
+        obstacle_count = sum(row.count(1) for row in grid_map.grid)
+        total_cells = grid_map.width * grid_map.height
+        obstacle_density = obstacle_count / total_cells if total_cells > 0 else 0.0
+    
     analyzer.set_map_info(
         grid_map.width,
         grid_map.height,
-        semantics.obstacle_density,
+        obstacle_density,
         start,
         goal
     )
     
-    heuristics: Dict[str, Callable] = {
-        'Manhattan': manhattan_distance,
-        'Euclidean': euclidean_distance,
-        'Chebyshev': chebyshev_distance
-    }
+    heuristics_to_test = [
+        ('Base_Manhattan', manhattan_distance, None),
+        ('Base_Euclidean', euclidean_distance, None),
+        ('Base_Chebyshev', chebyshev_distance, None),
+    ]
     
-    optimizer = HeuristicOptimizer(grid_map, semantics)
+    if cost_map is not None:
+        heuristics_to_test.extend([
+            ('CostMap_Manhattan', manhattan_distance, cost_map),
+            ('CostMap_Euclidean', euclidean_distance, cost_map),
+        ])
     
     print("\n" + "=" * 60)
     print("开始运行对比测试...")
     print("=" * 60)
     
-    for name, heuristic in heuristics.items():
-        print(f"\n测试: {name} 启发函数")
+    for name, heuristic, cm in heuristics_to_test:
+        print(f"\n测试: {name}")
+        if cm is not None:
+            print("  (使用代价地图优化)")
         
-        astar = AStar(grid_map)
+        astar = AStar(grid_map, cost_map=cm)
         astar.set_heuristic(heuristic)
         
         result = astar.search(start, goal)
         
         if result.success:
-            print(f"  ✓ 路径找到!")
+            print(f"  OK 路径找到!")
             print(f"  路径长度: {result.path_length:.2f}")
             print(f"  搜索节点: {result.nodes_explored}")
             print(f"  耗时: {result.time_taken:.4f} 秒")
         else:
-            print(f"  ✗ 未找到路径")
+            print(f"  FAIL 未找到路径")
         
-        analyzer.add_result(name, result)
-    
-    print(f"\n测试: LLM优化的启发函数")
-    print(f"  推荐基础启发函数: {optimizer.get_base_heuristic_name()}")
-    print(f"  权重配置: {optimizer.get_heuristic_weights()}")
-    print(f"  路径提示: {optimizer.get_global_path_hint()}")
-    
-    def llm_heuristic(a: Tuple[int, int], b: Tuple[int, int]) -> float:
-        optimized = optimizer.optimized_heuristic
-        original_goal = optimized.goal
-        optimized.set_goal(b)
-        value = optimized.compute(a)
-        optimized.set_goal(original_goal)
-        return value
-    
-    astar_llm = AStar(grid_map)
-    astar_llm.set_heuristic(llm_heuristic)
-    
-    result_llm = astar_llm.search(start, goal)
-    
-    if result_llm.success:
-        print(f"  ✓ 路径找到!")
-        print(f"  路径长度: {result_llm.path_length:.2f}")
-        print(f"  搜索节点: {result_llm.nodes_explored}")
-        print(f"  耗时: {result_llm.time_taken:.4f} 秒")
-    else:
-        print(f"  ✗ 未找到路径")
-    
-    analyzer.add_result('LLM_Optimized', result_llm)
+        additional_metrics = {}
+        if cm is not None:
+            stats = cm.get_stats()
+            additional_metrics = {
+                'cost_map_avg_cost': stats['avg_cost'],
+                'cost_map_modified_cells': stats['modified_cells']
+            }
+        
+        analyzer.add_result(name, result, additional_metrics)
     
     return analyzer
 
@@ -135,14 +135,14 @@ def create_sample_map() -> GridMap:
 def main():
     """主函数"""
     print("=" * 60)
-    print("LLM优化的A*路径规划系统")
+    print("LLM优化的A*路径规划系统 (代价地图模式)")
     print("=" * 60)
-    print("\n功能说明:")
-    print("1. 基于A*启发式搜索算法实现基础路径规划")
-    print("2. 通过LLM进行环境语义理解与全局推理")
-    print("3. 利用LLM生成的环境特征描述优化启发函数")
-    print("4. 支持静态障碍物地图与动态环境约束")
-    print("5. 输出最优路径、搜索节点数及路径长度对比结果\n")
+    print("\n工作原理:")
+    print("1. LLM只做一次宏观环境分析")
+    print("2. 生成静态的区域通行代价地图")
+    print("3. A*使用代价地图 + 传统启发函数（曼哈顿/欧几里得）快速搜索")
+    print("4. 对比：基础A* vs 代价地图优化的A*")
+    print()
     
     print("请选择运行模式:")
     print("1. 预设示例地图测试")
@@ -184,7 +184,7 @@ def main():
     grid_map.visualize(start=start, goal=goal)
     
     print("\n" + "=" * 60)
-    print("步骤1: LLM环境语义分析")
+    print("步骤1: LLM环境语义分析 (仅一次)")
     print("=" * 60)
     
     llm_interface = LLMInterface()
@@ -195,47 +195,62 @@ def main():
     print(f"  障碍物分布: {semantics.obstacle_distribution}")
     print(f"  通道数量: {len(semantics.passage_ways)}")
     print(f"  瓶颈点数量: {len(semantics.bottlenecks)}")
+    print(f"  动态热点数量: {len(semantics.dynamic_hotspots)}")
     print(f"  推荐启发函数: {semantics.recommended_heuristic}")
-    print(f"  启发权重: {semantics.heuristic_weights}")
-    if semantics.global_path_hint:
-        print(f"  路径提示: {semantics.global_path_hint}")
-    
-    analyzer = run_comparison(grid_map, start, goal, semantics)
     
     print("\n" + "=" * 60)
-    print("步骤2: 性能对比报告")
+    print("步骤2: 生成代价地图 (静态，预计算)")
+    print("=" * 60)
+    
+    cost_map = llm_interface.generate_cost_map(grid_map, semantics)
+    
+    stats = cost_map.get_stats()
+    print(f"\n代价地图统计:")
+    print(f"  地图尺寸: {stats['width']} x {stats['height']}")
+    print(f"  平均代价值: {stats['avg_cost']:.3f}")
+    print(f"  最大代价值: {stats['max_cost']:.2f}")
+    print(f"  修改的格子数: {stats['modified_cells']} ({stats['modified_ratio']:.1%})")
+    print(f"  标记区域: {stats['regions']}")
+    
+    print("\n--- 代价地图可视化 ---")
+    cost_map.visualize()
+    
+    analyzer = run_comparison(grid_map, start, goal, cost_map, semantics)
+    
+    print("\n" + "=" * 60)
+    print("步骤3: 性能对比报告")
     print("=" * 60)
     
     report = analyzer.generate_report()
     print(report)
     
     print("\n" + "=" * 60)
-    print("步骤3: 结果可视化")
+    print("步骤4: 结果可视化")
     print("=" * 60)
     
-    print("\n显示LLM优化启发函数找到的路径:")
-    llm_result = None
+    print("\n显示代价地图优化的路径 (CostMap_Euclidean):")
+    costmap_result = None
     for cr in analyzer.comparison_results:
-        if cr.heuristic_name == 'LLM_Optimized':
-            llm_result = cr.result
+        if cr.heuristic_name == 'CostMap_Euclidean':
+            costmap_result = cr.result
             break
     
-    if llm_result and llm_result.success:
-        print(f"\n路径: {format_path_for_display(llm_result.path)}")
-        print(f"路径长度: {llm_result.path_length:.2f}")
-        print(f"搜索节点数: {llm_result.nodes_explored}")
+    if costmap_result and costmap_result.success:
+        print(f"\n路径: {format_path_for_display(costmap_result.path)}")
+        print(f"路径长度: {costmap_result.path_length:.2f}")
+        print(f"搜索节点数: {costmap_result.nodes_explored}")
         print("\n地图可视化:")
         grid_map.visualize(
-            path=llm_result.path,
+            path=costmap_result.path,
             start=start,
             goal=goal,
-            searched_nodes=llm_result.searched_nodes
+            searched_nodes=costmap_result.searched_nodes
         )
     else:
-        print("LLM优化启发函数未能找到有效路径。")
+        print("代价地图优化未能找到有效路径。")
     
     print("\n" + "=" * 60)
-    print("步骤4: 保存结果")
+    print("步骤5: 保存结果")
     print("=" * 60)
     
     save_choice = input("\n是否保存结果到文件? (y/n): ").strip().lower()

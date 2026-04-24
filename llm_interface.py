@@ -316,3 +316,38 @@ class LLMInterface:
             description += f"\n主要开阔区域中心: {[area['center'] for area in semantics.open_areas[:3]]}"
         
         return description
+    
+    def generate_cost_map(self, grid_map: 'GridMap', 
+                           semantics: EnvironmentSemantics) -> 'CostMap':
+        """
+        根据语义分析结果生成代价地图
+        LLM 只做一次宏观分析，生成静态的代价地图供 A* 使用
+        """
+        from cost_map import CostMap
+        
+        cost_map = CostMap(grid_map.width, grid_map.height)
+        
+        cost_map.apply_distance_transform(grid_map, max_distance=2)
+        
+        if semantics.bottlenecks:
+            cost_map.mark_bottlenecks(semantics.bottlenecks)
+        
+        if semantics.dynamic_hotspots:
+            cost_map.mark_dynamic_zones(semantics.dynamic_hotspots, radius=3)
+        
+        if grid_map.semantic_zones:
+            cost_map.mark_semantic_zones(grid_map.semantic_zones)
+        
+        generation_info = {
+            'obstacle_density': semantics.obstacle_density,
+            'obstacle_distribution': semantics.obstacle_distribution,
+            'bottlenecks_count': len(semantics.bottlenecks),
+            'dynamic_hotspots_count': len(semantics.dynamic_hotspots),
+            'passages_count': len(semantics.passage_ways),
+            'recommended_heuristic': semantics.recommended_heuristic,
+            'heuristic_weights': semantics.heuristic_weights.copy(),
+            'global_path_hint': semantics.global_path_hint
+        }
+        cost_map.set_generation_info(generation_info)
+        
+        return cost_map
