@@ -3,15 +3,15 @@
 用于比较不同启发函数的性能
 """
 
+import matplotlib
+matplotlib.use('Agg')
+
 import os
 import json
 from typing import Dict, List, Tuple, Optional
 from datetime import datetime
 from astar import SearchResult
 from config import Config
-
-import matplotlib
-matplotlib.use('Agg')
 
 
 class ComparisonResult:
