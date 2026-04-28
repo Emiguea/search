@@ -1,11 +1,18 @@
 """
 A*搜索算法实现
-支持代价地图（CostMap）优化
+支持：
+1. 代价地图（CostMap）优化 - 用于调整 g(n) 的实际移动代价
+2. 动态权重地图（WeightMap）优化 - 用于调整 f(n) = g(n) + w(n) * h(n)
+
+两种优化方式的区别：
+- CostMap: 影响实际移动代价 g(n)（地形通行难度）
+- WeightMap: 影响启发式权重 w(n)（搜索策略的贪婪程度）
 """
 
 import heapq
 from typing import List, Tuple, Optional, Dict, Callable
 from map import GridMap
+from path_types import Node, SearchResult, manhattan_distance, euclidean_distance, chebyshev_distance
 
 try:
     from cost_map import CostMap
@@ -13,71 +20,22 @@ try:
 except ImportError:
     HAS_COST_MAP = False
 
-
-class Node:
-    """搜索节点类"""
-    
-    def __init__(self, pos: Tuple[int, int], g: float = 0.0, h: float = 0.0, 
-                 parent: 'Node' = None):
-        self.pos = pos
-        self.g = g
-        self.h = h
-        self.f = g + h
-        self.parent = parent
-    
-    def __lt__(self, other: 'Node') -> bool:
-        return self.f < other.f
-    
-    def __eq__(self, other: object) -> bool:
-        if not isinstance(other, Node):
-            return NotImplemented
-        return self.pos == other.pos
-    
-    def __hash__(self) -> int:
-        return hash(self.pos)
-
-
-class SearchResult:
-    """搜索结果类"""
-    
-    def __init__(self):
-        self.path: List[Tuple[int, int]] = []
-        self.searched_nodes: List[Tuple[int, int]] = []
-        self.path_length: float = 0.0
-        self.nodes_explored: int = 0
-        self.success: bool = False
-        self.time_taken: float = 0.0
-    
-    def get_path_positions(self) -> List[Tuple[int, int]]:
-        """获取路径位置列表"""
-        return self.path
-    
-    def get_searched_positions(self) -> List[Tuple[int, int]]:
-        """获取搜索过的位置列表"""
-        return self.searched_nodes
-
-
-def manhattan_distance(a: Tuple[int, int], b: Tuple[int, int]) -> float:
-    """曼哈顿距离"""
-    return abs(a[0] - b[0]) + abs(a[1] - b[1])
-
-
-def euclidean_distance(a: Tuple[int, int], b: Tuple[int, int]) -> float:
-    """欧几里得距离"""
-    return ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
-
-
-def chebyshev_distance(a: Tuple[int, int], b: Tuple[int, int]) -> float:
-    """切比雪夫距离"""
-    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+try:
+    from weight_map import DynamicWeightMap
+    HAS_WEIGHT_MAP = True
+except ImportError:
+    HAS_WEIGHT_MAP = False
 
 
 class AStar:
     """A*搜索算法类"""
     
-    def __init__(self, grid_map: GridMap, cost_map: Optional['CostMap'] = None):
+    def __init__(self, grid_map: GridMap, 
+                 cost_map: Optional['CostMap'] = None,
+                 weight_map: Optional['DynamicWeightMap'] = None):
         self.grid_map = grid_map
         self.cost_map = cost_map
+        self.weight_map = weight_map
         self.heuristic_function: Callable = euclidean_distance
     
     def set_heuristic(self, heuristic: Callable) -> None:
@@ -85,13 +43,17 @@ class AStar:
         self.heuristic_function = heuristic
     
     def set_cost_map(self, cost_map: Optional['CostMap']) -> None:
-        """设置代价地图"""
+        """设置代价地图（影响移动代价 g(n)）"""
         self.cost_map = cost_map
+    
+    def set_weight_map(self, weight_map: Optional['DynamicWeightMap']) -> None:
+        """设置动态权重地图（影响启发权重 w(n)）"""
+        self.weight_map = weight_map
     
     def _get_total_movement_cost(self, from_pos: Tuple[int, int], 
                                   to_pos: Tuple[int, int]) -> float:
         """
-        计算总移动代价
+        计算总移动代价（影响 g(n)）
         基础代价 × 语义修正 × 代价地图系数
         """
         base_cost = self.grid_map.get_movement_cost(from_pos, to_pos)
@@ -106,10 +68,47 @@ class AStar:
         
         return base_cost * semantic_modifier * cost_map_modifier
     
+    def _get_weighted_heuristic(self, pos: Tuple[int, int], 
+                                  goal: Tuple[int, int]) -> float:
+        """
+        计算加权启发值（影响 h(n)）
+        h'(n) = w(n) * h(n)
+        其中 w(n) 是从动态权重地图获取的地形复杂度系数
+        """
+        h = self.heuristic_function(pos, goal)
+        
+        if self.weight_map is not None:
+            w = self.weight_map.get_weight(pos[0], pos[1])
+            return w * h
+        
+        return h
+    
+    def _create_node(self, pos: Tuple[int, int], g: float, 
+                     goal: Tuple[int, int], parent: Node = None) -> Node:
+        """
+        创建搜索节点，使用动态权重计算 f 值
+        f(n) = g(n) + w(n) * h(n)
+        """
+        h = self.heuristic_function(pos, goal)
+        
+        if self.weight_map is not None:
+            w = self.weight_map.get_weight(pos[0], pos[1])
+            weighted_h = w * h
+        else:
+            weighted_h = h
+        
+        node = Node(pos=pos, g=g, h=weighted_h, parent=parent)
+        
+        node.h_raw = h
+        node.weight = self.weight_map.get_weight(pos[0], pos[1]) if self.weight_map else 1.0
+        
+        return node
+    
     def search(self, start: Tuple[int, int], 
                goal: Tuple[int, int]) -> SearchResult:
         """
         执行A*搜索
+        支持动态权重：f(n) = g(n) + w(n) * h(n)
         """
         import time
         start_time = time.time()
@@ -134,11 +133,7 @@ class AStar:
         open_set: List[Node] = []
         closed_set: set = set()
         
-        start_node = Node(
-            pos=start,
-            g=0.0,
-            h=self.heuristic_function(start, goal)
-        )
+        start_node = self._create_node(pos=start, g=0.0, goal=goal)
         
         heapq.heappush(open_set, start_node)
         
@@ -156,11 +151,19 @@ class AStar:
             if current_pos == goal:
                 path = []
                 temp_node = current_node
+                total_path_length = 0.0
+                
                 while temp_node:
                     path.append(temp_node.pos)
-                    result.path_length += temp_node.g - (temp_node.parent.g if temp_node.parent else 0)
+                    if temp_node.parent:
+                        movement_cost = self._get_total_movement_cost(
+                            temp_node.parent.pos, temp_node.pos
+                        )
+                        total_path_length += movement_cost
                     temp_node = temp_node.parent
+                
                 result.path = path[::-1]
+                result.path_length = total_path_length
                 result.success = True
                 result.time_taken = time.time() - start_time
                 return result
@@ -182,10 +185,10 @@ class AStar:
                 if neighbor_pos not in g_scores or tentative_g < g_scores[neighbor_pos]:
                     g_scores[neighbor_pos] = tentative_g
                     
-                    neighbor_node = Node(
+                    neighbor_node = self._create_node(
                         pos=neighbor_pos,
                         g=tentative_g,
-                        h=self.heuristic_function(neighbor_pos, goal),
+                        goal=goal,
                         parent=current_node
                     )
                     

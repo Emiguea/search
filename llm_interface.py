@@ -6,6 +6,7 @@ LLM接口模块
 import json
 from typing import List, Tuple, Dict, Optional
 from map import GridMap
+from path_types import EnvironmentSemantics
 from config import Config
 
 
@@ -14,26 +15,6 @@ try:
     HAS_OPENAI = True
 except ImportError:
     HAS_OPENAI = False
-
-
-class EnvironmentSemantics:
-    """环境语义信息类"""
-    
-    def __init__(self):
-        self.obstacle_density: float = 0.0
-        self.obstacle_distribution: str = "uniform"
-        self.passage_ways: List[Dict] = []
-        self.bottlenecks: List[Tuple[int, int]] = []
-        self.open_areas: List[Dict] = []
-        self.dynamic_hotspots: List[Tuple[int, int]] = []
-        self.terrain_types: Dict[str, List[Tuple[int, int]]] = {}
-        self.recommended_heuristic: str = "euclidean"
-        self.heuristic_weights: Dict[str, float] = {
-            "obstacle_avoidance": 1.0,
-            "passage_priority": 1.0,
-            "dynamic_awareness": 1.0
-        }
-        self.global_path_hint: Optional[str] = None
 
 
 class LLMInterface:
@@ -351,3 +332,50 @@ class LLMInterface:
         cost_map.set_generation_info(generation_info)
         
         return cost_map
+    
+    def generate_weight_map(self, grid_map: 'GridMap', 
+                           semantics: EnvironmentSemantics) -> 'DynamicWeightMap':
+        """
+        根据语义分析结果生成动态权重地图
+        LLM 分析区域特征，为不同位置分配不同的启发函数权重 w(n)
+        
+        权重策略：
+        - 开阔区域: w < 1（降低启发值，允许更多探索）
+        - 标准区域: w = 1（标准 A* 行为）
+        - 狭窄通道/瓶颈: w > 1（提高启发值，谨慎通过）
+        - 障碍物附近: w > 1（提高启发值，避障优先级高）
+        """
+        from weight_map import DynamicWeightMap
+        
+        weight_map = DynamicWeightMap(grid_map.width, grid_map.height)
+        
+        weight_map.apply_obstacle_proximity_weights(grid_map, max_distance=3)
+        
+        if semantics.open_areas:
+            weight_map.mark_open_areas(semantics.open_areas)
+        
+        if semantics.passage_ways:
+            weight_map.mark_narrow_passages(semantics.passage_ways)
+        
+        if semantics.bottlenecks:
+            weight_map.mark_bottlenecks(semantics.bottlenecks)
+        
+        if semantics.dynamic_hotspots:
+            weight_map.mark_dynamic_zones(semantics.dynamic_hotspots, radius=3)
+        
+        weight_map.apply_smooth_transition(iterations=2)
+        
+        generation_info = {
+            'obstacle_density': semantics.obstacle_density,
+            'obstacle_distribution': semantics.obstacle_distribution,
+            'bottlenecks_count': len(semantics.bottlenecks),
+            'dynamic_hotspots_count': len(semantics.dynamic_hotspots),
+            'passages_count': len(semantics.passage_ways),
+            'open_areas_count': len(semantics.open_areas),
+            'recommended_heuristic': semantics.recommended_heuristic,
+            'heuristic_weights': semantics.heuristic_weights.copy(),
+            'global_path_hint': semantics.global_path_hint
+        }
+        weight_map.set_generation_info(generation_info)
+        
+        return weight_map
